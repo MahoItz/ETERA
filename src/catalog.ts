@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import type { Measurements } from "../lib/measurements";
 import { defaults, type Settings, type Variant, type Work } from "../lib/model";
+import { isVideoMedia } from "../lib/product-media";
 import { normalizeContacts } from "../lib/contacts";
 import { supabase } from "./supabase";
 import { passwordRecoveryError, passwordRecoveryRedirect } from "../lib/password-recovery";
@@ -33,6 +34,7 @@ type WorkRow = Record<string, unknown> & {
     alt: string;
     position: number;
     storage_path?: string | null;
+    media_type?: "image" | "video";
   }>;
   variants?: Array<{
     id: string;
@@ -70,14 +72,14 @@ function mapWork(row: WorkRow): Work {
     showOnTree: row.show_on_tree ?? false,
     photos: (row.photos ?? [])
       .sort((a, b) => a.position - b.position)
-      .map(({ url, alt }) => ({ url, alt })),
+      .map(({ url, alt, media_type }) => ({ url, alt, ...(media_type === "video" || isVideoMedia({ url }) ? { type: "video" as const } : {}) })),
     variants: (row.variants ?? [])
       .sort((a, b) => a.position - b.position)
       .map(({ id, slug, name, image_url, price, availability, position, measurements, description, photos }) => ({
         id, slug, name, imageUrl: image_url?.startsWith("blob:") ? null : image_url ?? null, price: price === null ? null : Number(price), availability, position,
         measurements: measurements ?? null,
         description: description ?? "",
-        photos: photos ? [...photos].sort((a, b) => a.position - b.position).map(({ url, alt }) => ({ url, alt }))
+        photos: photos ? [...photos].sort((a, b) => a.position - b.position).map(({ url, alt, media_type }) => ({ url, alt, ...(media_type === "video" || isVideoMedia({ url }) ? { type: "video" as const } : {}) }))
           : image_url ? [{ url: image_url, alt: name }] : [],
       })),
     revision: row.revision,

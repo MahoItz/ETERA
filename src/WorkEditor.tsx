@@ -3,6 +3,8 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { Check, ChevronDown, Loader2, Plus, Star, Trash2, X } from "lucide-react";
 import type { Photo, Variant, Work } from "../lib/model";
 import { MAX_GALLERY_PHOTOS } from "../lib/model";
+import { isVideoMedia } from "../lib/product-media";
+import { prepareVideo } from "./ProductMedia";
 import { measurementsFromDraft, sizeDraft, type Measurements, type SizeDraft } from "../lib/measurements";
 import { DimensionsEditor } from "./DimensionsEditor";
 import { PhotoGalleryEditor } from "./PhotoGalleryEditor";
@@ -164,39 +166,57 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
     if (!files.length || processing.current || busy) return;
     setError("");
     const gallery = variantId ? variants.find(variant => variant.id === variantId)?.photos ?? [] : photos;
-    if (gallery.length + files.length > MAX_GALLERY_PHOTOS) { setError(`В эту галерею можно добавить ещё ${MAX_GALLERY_PHOTOS - gallery.length} фото. Всего — не больше ${MAX_GALLERY_PHOTOS}.`); return; }
+    if (gallery.length + files.length > MAX_GALLERY_PHOTOS) { setError(`В эту галерею можно добавить ещё ${MAX_GALLERY_PHOTOS - gallery.length} фото и видео. Всего — не больше ${MAX_GALLERY_PHOTOS}.`); return; }
     processing.current = true;
     setBusy(true);
     const failures: string[] = [];
+    const isVideoFile = (file: File) => file.type.startsWith("video/") || /\.(mp4|webm|mov|m4v)$/i.test(file.name);
+    // A mixed selection may list a video first, but the cover stays a photograph.
+    const orderedFiles = [...files].sort((a, b) => Number(isVideoFile(a)) - Number(isVideoFile(b)));
+    let hasCover = gallery.some(photo => !isVideoMedia(photo));
     try {
-      for (const [index, file] of files.entries()) {
-        setProgress(`Подготавливаем фото ${index + 1} из ${files.length}`);
+      for (const [index, file] of orderedFiles.entries()) {
+        setProgress(`Подготавливаем материал ${index + 1} из ${files.length}`);
         try {
-          const blob = await compressPhoto(file);
+          const video = isVideoFile(file);
+          if (video && !hasCover) throw new Error("Сначала добавьте фотографию для обложки, затем видео.");
+          const blob = video ? await prepareVideo(file) : await compressPhoto(file);
           const url = URL.createObjectURL(blob);
           pending.current.set(url, { blob });
-          const photo = { url, alt: (variantId ? variants.find(variant => variant.id === variantId)?.name : title)?.trim() || "" };
+          const photo: Photo = { url, alt: (variantId ? variants.find(variant => variant.id === variantId)?.name : title)?.trim() || "", ...(video ? { type: "video" as const } : {}) };
           if (variantId) setVariants(items => items.map(variant => variant.id === variantId ? { ...variant, photos: [...(variant.photos ?? []), photo] } : variant));
           else setPhotos((items) => [...items, photo]);
-        } catch (error) { failures.push(`${file.name}: ${error instanceof Error ? error.message : "Не удалось обработать фото"}`); }
+          if (!video) hasCover = true;
+        } catch (error) { failures.push(`${file.name}: ${error instanceof Error ? error.message : "Не удалось обработать файл"}`); }
       }
       if (failures.length) setError(failures.join("\n"));
     } finally { processing.current = false; setBusy(false); setProgress(""); }
   }
   function reorderPhoto(url: string, to: number, variantId?: string) {
-    const reorder = (items: Photo[]) => {
-      const from = items.findIndex((photo) => photo.url === url);
-      if (from < 0 || to < 0 || to >= items.length) return items;
-      const next = [...items]; next.splice(to, 0, ...next.splice(from, 1)); return next;
-    };
-    if (variantId) setVariants(items => items.map(variant => variant.id === variantId ? { ...variant, photos: reorder(variant.photos ?? []) } : variant));
-    else setPhotos(reorder);
+    if (busy || processing.current) return;
+    const gallery = variantId ? variants.find(variant => variant.id === variantId)?.photos ?? [] : photos;
+    const from = gallery.findIndex(photo => photo.url === url);
+    if (from < 0 || to < 0 || to >= gallery.length) return;
+    const next = [...gallery]; next.splice(to, 0, ...next.splice(from, 1));
+    if (isVideoMedia(next[0])) { setError("Обложкой должна быть фотография. Переместите видео после неё."); return; }
+    setError("");
+    if (variantId) setVariants(items => items.map(variant => variant.id === variantId ? { ...variant, photos: next } : variant));
+    else setPhotos(next);
   }
   function removePhoto(url: string, variantId?: string) {
+    if (busy || processing.current) return;
     // Pending URLs may still be referenced by another gallery. Release them on
     // editor unmount; persisted files are collected by the server after save.
-    if (variantId) setVariants(items => items.map(variant => variant.id === variantId ? { ...variant, photos: (variant.photos ?? []).filter(photo => photo.url !== url) } : variant));
-    else setPhotos((items) => items.filter((photo) => photo.url !== url));
+    const gallery = variantId ? variants.find(variant => variant.id === variantId)?.photos ?? [] : photos;
+    const next = gallery.filter(photo => photo.url !== url);
+    if (next.length && isVideoMedia(next[0])) {
+      const coverIndex = next.findIndex(photo => !isVideoMedia(photo));
+      if (coverIndex < 0) { setError("Нужна фотография для обложки. Сначала удалите видео или добавьте другое фото."); return; }
+      next.unshift(...next.splice(coverIndex, 1));
+    }
+    setError("");
+    if (variantId) setVariants(items => items.map(variant => variant.id === variantId ? { ...variant, photos: next } : variant));
+    else setPhotos(next);
   }
   function addVariant() {
     const id = crypto.randomUUID();
@@ -219,6 +239,9 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
       setError("Добавьте название каждой отдельной фигурке."); return;
     }
     if (status === "published" && !photos.length) { setError("Добавьте хотя бы одно фото, чтобы показать работу в каталоге."); return; }
+    if ([photos, ...variants.map(variant => variant.photos ?? [])].some(gallery => gallery.length && isVideoMedia(gallery[0]))) {
+      setError("Первым материалом каждой галереи должна быть фотография для обложки."); return;
+    }
     if (status === "published" && variants.some(variant => !variant.photos?.length)) {
       const missing = variants.filter(variant => !variant.photos?.length);
       setExpandedVariants(ids => new Set([...ids, ...missing.map(variant => variant.id)]));
@@ -244,7 +267,7 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
         if (!staged) { photoUrlMap.set(photo.url, photo.url); continue; }
         if (staged.uploaded && !await renewUploadedPhoto(staged.uploaded.url)) staged.uploaded = undefined;
         if (!staged.uploaded) {
-          setProgress(`Загружаем фото ${photoUrlMap.size + 1} из ${new Set(allPhotos.map(photo => photo.url)).size}`);
+          setProgress(`Загружаем ${isVideoMedia(photo) ? "видео" : "фото"} ${photoUrlMap.size + 1} из ${new Set(allPhotos.map(photo => photo.url)).size}`);
           const uploaded = await uploadPhoto(staged.blob);
           staged.uploaded = { url: uploaded.url, alt: photo.alt };
         }
@@ -285,11 +308,11 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
   return <>
     <Modal wide title={work ? "Редактировать работу" : "Новая работа"} onClose={requestClose}>
     <form className="editor-form work-editor" onSubmit={submit}>
-      <p className="form-intro work-intro">Сначала добавьте основную работу и общие фотографии. Ниже можно добавить отдельные фигурки со своими фото и параметрами.</p>
+      <p className="form-intro work-intro">Сначала добавьте основную работу, её фото и видео. Ниже можно добавить отдельные фигурки со своими материалами и параметрами.</p>
       <div className="work-main-heading"><h3>Основная работа</h3><span>Общий вид, описание и категория</span></div>
       <div className="work-editor-layout">
         <div className="work-media-column">
-        <PhotoGalleryEditor title="Общие фотографии" photos={photos} busy={busy}
+        <PhotoGalleryEditor title="Общие фото и видео" photos={photos} busy={busy}
           onAdd={files => addPhotos(files)} onRemove={url => removePhoto(url)} onReorder={(url, to) => reorderPhoto(url, to)} />
         {busy && <p className="work-progress" role="status"><Loader2 size={16} className="spin" />{progress}</p>}
         </div>
@@ -348,11 +371,11 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
             }}>
             <summary className="variant-editor-summary">
               {variant.photos?.[0] ? <CatalogImage src={imageUrl(variant.photos[0].url)} alt="" /> : <span className="variant-summary-empty"><Plus size={20} /></span>}
-              <span><strong>{variant.name || `Новая фигурка ${index + 1}`}</strong><small>{variant.price === null ? "Цена по запросу" : `${new Intl.NumberFormat("ru-RU").format(variant.price)} ₽ за штуку`} · {variant.photos?.length ?? 0} фото</small></span>
+              <span><strong>{variant.name || `Новая фигурка ${index + 1}`}</strong><small>{variant.price === null ? "Цена по запросу" : `${new Intl.NumberFormat("ru-RU").format(variant.price)} ₽ за штуку`} · {variant.photos?.length ?? 0} фото и видео</small></span>
               <ChevronDown size={18} />
             </summary>
             <div className="variant-editor-body">
-              <PhotoGalleryEditor title={`Фото: ${variant.name || `Фигурка ${index + 1}`}`} photos={variant.photos ?? []} compact busy={busy}
+              <PhotoGalleryEditor title={`Фото и видео: ${variant.name || `Фигурка ${index + 1}`}`} photos={variant.photos ?? []} compact busy={busy}
                 onAdd={files => addPhotos(files, variant.id)} onRemove={url => removePhoto(url, variant.id)} onReorder={(url, to) => reorderPhoto(url, to, variant.id)} />
               <div className="variant-details">
                 <label>Название фигурки *<input maxLength={120} value={variant.name} onChange={event => updateVariant(variant.id, { name: event.target.value })} placeholder="Например, Фея с золотыми крыльями" disabled={busy} /></label>
@@ -365,7 +388,7 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
                   value={variantSizes[variant.id] ?? sizeDraft(null)} suggestions={dimensionSuggestions}
                   onChange={value => setVariantSizes(sizes => ({ ...sizes, [variant.id]: value }))}
                   onDelete={removeSuggestion} disabled={busy || historyBusy} />
-                <p className="hint">Цена, размеры и фотографии относятся только к этой фигурке. Категория и материал — как у основной работы.</p>
+                <p className="hint">Цена, размеры, фото и видео относятся только к этой фигурке. Категория и материал — как у основной работы.</p>
                 <button type="button" className="work-delete-button" disabled={busy} onClick={() => setVariants(items => items.filter(item => item.id !== variant.id))}><Trash2 size={15} />Удалить фигурку</button>
               </div>
             </div>
@@ -385,7 +408,7 @@ export function WorkEditor({ work, categories, materials, onClose, onSaved, onDe
     {confirmClose && <UnsavedChangesDialog onContinue={() => setConfirmClose(false)} onDiscard={onClose} />}
     {confirmDelete && work && <Modal title="Удалить работу?" onClose={() => { if (!busy) setConfirmDelete(false); }}>
       <div className="delete-dialog-body">
-        <p>Работу «{work.title}», её фотографии и связанные фигурки нельзя будет восстановить.</p>
+        <p>Работу «{work.title}», её фото и видео и связанные фигурки нельзя будет восстановить.</p>
         {deleteError && <p ref={deleteErrorMessage} tabIndex={-1} className="form-error delete-dialog-error" role="alert">{deleteError}</p>}
         <div className="delete-dialog-actions">
           <button type="button" className="button secondary" disabled={busy} onClick={() => setConfirmDelete(false)}>Отмена</button>

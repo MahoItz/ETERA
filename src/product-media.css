@@ -1,0 +1,4 @@
+.product-video { display: block; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; background: #171218; }
+.product-video:focus-visible { outline: 2px solid #946881; outline-offset: -3px; }
+.product-video-thumbnail { display: flex; width: 100%; height: 100%; flex-direction: column; align-items: center; justify-content: center; gap: 5px; border-radius: 6px; background: #ead3df; color: #70445f; font-size: 9px; }
+.product-video-error { display: flex; width: 100%; height: 100%; min-height: 120px; flex-direction: column; justify-content: center; align-items: center; gap: 12px; padding: 24px; background: #171218; color: #fff6ef; text-align: center; font-size: 12px; line-height: 1.6; }

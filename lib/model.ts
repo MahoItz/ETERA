@@ -1,6 +1,6 @@
 import type { Measurements } from "./measurements";
 export const MAX_GALLERY_PHOTOS = 20;
-export type Photo = {url:string; alt:string};
+export type Photo = {url:string; alt:string; type?:'image'|'video'};
 export type Availability = 'available'|'order'|'sold';
 export type Variant = {id:string; slug?:string; name:string; description?:string; imageUrl:string|null; photos?:Photo[]; price:number|null; availability:Availability; position:number; measurements?:Measurements|null};
 export type Work = {id:string; slug?:string; title:string; description:string; category:string; material:string; dimensions:string; measurements?:Measurements|null; soldAsSet?:boolean; price:number|null; availability:Availability; status:'published'|'draft'|'archived'; featured:boolean; treeImage?:string|null; showOnTree?:boolean; photos:Photo[]; variants:Variant[]; revision:number; updatedAt:string; detailsLoaded?:boolean; variantCount?:number; photoCount?:number; catalogPrice?:number|null};
@@ -20,9 +20,12 @@ export function validateWork(input:unknown): Omit<Work,'id'|'revision'|'updatedA
  if(!['available','order','sold'].includes(String(x.availability)))throw new Error('Неверный статус наличия');
  if(x.price!==null&&(typeof x.price!=='number'||!Number.isFinite(x.price)||x.price<0||x.price>10000000))throw new Error('Некорректная цена');
  if(!Array.isArray(x.photos)||x.photos.length>MAX_GALLERY_PHOTOS||(x.status==='published'&&x.photos.length===0))throw new Error(`Для показа нужна фотография. Максимум — ${MAX_GALLERY_PHOTOS}.`);
- const photos=x.photos.map((p:unknown)=>{if(!p||typeof p!=='object')throw new Error('Некорректная фотография');const q=p as Photo;
- if(typeof q.url!=='string'||!/^\/(?:api\/photos\/[a-f0-9-]+\.webp)$/.test(q.url)&&!/^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/work-photos\/works\/[a-f0-9-]+\.webp$/.test(q.url))throw new Error('Недопустимый адрес фотографии');
- return {url:q.url,alt:typeof q.alt==='string'?q.alt.slice(0,200):title};});
+ const photos=x.photos.map((p:unknown)=>{if(!p||typeof p!=='object')throw new Error('Некорректный материал галереи');const q=p as Photo;
+ if(typeof q.url!=='string'||!/^\/(?:api\/photos\/[a-f0-9-]+\.webp)$/.test(q.url)&&!/^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/work-photos\/works\/[a-f0-9-]+\.(?:webp|mp4|webm)$/.test(q.url))throw new Error('Недопустимый адрес материала');
+ const video=/\.(?:mp4|webm)$/.test(q.url);
+ if(q.type!==undefined&&(q.type!=='image'&&q.type!=='video'||(q.type==='video')!==video))throw new Error('Неверный тип материала');
+ return {url:q.url,alt:typeof q.alt==='string'?q.alt.slice(0,200):title,...(video?{type:'video' as const}:{})};});
+ if(photos[0]?.type==='video')throw new Error('Первой в галерее должна быть фотография для обложки.');
  return {title,description,category,material,dimensions,price:x.price as number|null,availability:x.availability as Work['availability'],status:x.status as Work['status'],featured:!!x.featured,photos,variants:[]};
 }
 export function visibleWorks(works:Work[]){return works.filter(w=>w.status==='published'&&w.availability!=='sold');}

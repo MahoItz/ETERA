@@ -27,7 +27,7 @@ export function createCleanupHandler(client: SupabaseClient) {
     for (const claim of (result.data ?? []) as Claim[]) {
       const args = { worker_secret: token, object_path: claim.object_path, claim_token: claim.claim_token };
       try {
-        if (!/^works\/[A-Za-z0-9][A-Za-z0-9._-]*\.webp$/.test(claim.object_path)) throw new Error("Invalid managed photo path");
+        if (!/^works\/[A-Za-z0-9][A-Za-z0-9._-]*\.(?:webp|mp4|webm)$/.test(claim.object_path) || claim.object_path.length > 240) throw new Error("Invalid managed media path");
         // Recheck immediately before the Storage API call. The persistent
         // deleting state rejects new references even between separate requests.
         const verified = await client.rpc("confirm_work_photo_cleanup", args);

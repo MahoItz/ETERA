@@ -1114,7 +1114,7 @@ export default function Catalog() {
                   )}
                   {w.photos.length > 0 && (
                     <span className="card-photo-count">
-                      <Images size={14} aria-hidden="true" />{w.photoCount ?? w.photos.length} фото
+                      <Images size={14} aria-hidden="true" />{w.photoCount ?? w.photos.length} в галерее
                     </span>
                   )}
                 </div>
@@ -1354,7 +1354,7 @@ export default function Catalog() {
               </dl>}
               {selectedMeasurements && <SizeDiagram value={selectedMeasurements} />}
               {(selectedVariant?.description || selected.description).trim() && <p className="product-description">{selectedVariant?.description || selected.description}</p>}
-              {collectionOverview && <p className="collection-selection-hint">Выберите фигурку, чтобы увидеть её фотографии, цену и размеры.</p>}
+              {collectionOverview && <p className="collection-selection-hint">Выберите фигурку, чтобы увидеть её фото и видео, цену и размеры.</p>}
               {!admin && <button type="button" className="button secondary cart-product-button" disabled={cart.busy || collectionOverview || selected.availability === "sold" || selectedVariant?.availability === "sold"}
                 onClick={() => void addToCart(selected, selectedVariantId)}><ShoppingBag size={18} />
                 {collectionOverview ? "Выберите фигурку выше" : cart.items.some(item => item.snapshot.work_id === selected.id && item.snapshot.variant_id === cartVariantId(selected, selectedVariantId)) ? "Уже в корзине" : selectingWholeSet ? "Добавить набор в корзину" : "Добавить в корзину"}

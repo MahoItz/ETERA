@@ -4,6 +4,8 @@ import type { Photo } from "../lib/model";
 import { CatalogImage } from "./CatalogImage";
 import { photoAlt } from "../lib/photo-alt";
 import { imageUrl } from "./EditorUI";
+import { isVideoMedia } from "../lib/product-media";
+import { MediaThumbnail, ProductVideo } from "./ProductMedia";
 
 type ProductGalleryProps = {
   photos: Photo[];
@@ -22,6 +24,8 @@ export function ProductGallery({ photos, title, index, onSelect, onMove, onExpan
   const [frame, setFrame] = useState<{ cover: string; ratio: number } | null>(null);
   const photo = photos[index];
   const cover = photos[0]?.url;
+  const video = photo && isVideoMedia(photo);
+  const hasVideo = photos.some(isVideoMedia);
 
   useEffect(() => {
     const strip = thumbnails.current;
@@ -52,9 +56,12 @@ export function ProductGallery({ photos, title, index, onSelect, onMove, onExpan
   }
 
   return (
-    <section className="product-gallery" aria-label="Фотографии изделия">
-      <div className="product-gallery-stage" style={{ aspectRatio: frame?.cover === cover ? frame?.ratio : undefined }}>
-        {photo ? (
+    <section className="product-gallery" aria-label={hasVideo ? "Фото и видео изделия" : "Фотографии изделия"}>
+      <div className={"product-gallery-stage" + (video ? " has-video" : "")} style={{ aspectRatio: frame?.cover === cover ? frame?.ratio : undefined }}>
+        {photo && video ? <>
+          <ProductVideo photo={photo} title={photo.alt || title} />
+          <button type="button" className="product-gallery-zoom product-video-expand" onClick={event => { event.currentTarget.parentElement?.querySelector("video")?.pause(); onExpand(); }} aria-label="Открыть видео на весь экран"><Maximize2 size={17} /></button>
+        </> : photo ? (
           <button
             type="button"
             className="product-gallery-expand"
@@ -83,19 +90,19 @@ export function ProductGallery({ photos, title, index, onSelect, onMove, onExpan
         ) : <div className="photo-placeholder"><ImagePlus size={30} /><span>Фотографии пока не добавлены</span></div>}
         {children}
         {photos.length > 1 && <>
-          <button type="button" className="product-gallery-arrow product-gallery-prev" onClick={() => onMove(-1)} aria-label="Предыдущее фото"><ArrowLeft size={19} /></button>
-          <button type="button" className="product-gallery-arrow product-gallery-next" onClick={() => onMove(1)} aria-label="Следующее фото"><ArrowRight size={19} /></button>
-          <span className="product-gallery-count" role="status" aria-live="polite" aria-atomic="true"><span className="sr-only">Фото </span>{index + 1} / {photos.length}</span>
+          <button type="button" className="product-gallery-arrow product-gallery-prev" onClick={() => onMove(-1)} aria-label={hasVideo ? "Предыдущее фото или видео" : "Предыдущее фото"}><ArrowLeft size={19} /></button>
+          <button type="button" className="product-gallery-arrow product-gallery-next" onClick={() => onMove(1)} aria-label={hasVideo ? "Следующее фото или видео" : "Следующее фото"}><ArrowRight size={19} /></button>
+          <span className="product-gallery-count" role="status" aria-live="polite" aria-atomic="true"><span className="sr-only">{video ? "Видео " : "Фото "}</span>{index + 1} / {photos.length}</span>
         </>}
       </div>
-      {photos.length > 1 && <div ref={thumbnails} className="product-gallery-thumbnails" role="group" aria-label="Выбрать фотографию">
+      {photos.length > 1 && <div ref={thumbnails} className="product-gallery-thumbnails" role="group" aria-label={hasVideo ? "Выбрать фото или видео" : "Выбрать фотографию"}>
         {photos.map((item, photoIndex) => <button
           key={item.url + photoIndex}
           type="button"
-          aria-label={`Фото ${photoIndex + 1}`}
+          aria-label={`${isVideoMedia(item) ? "Видео" : "Фото"} ${photoIndex + 1}`}
           aria-pressed={index === photoIndex}
           onClick={() => onSelect(photoIndex)}
-        ><CatalogImage src={imageUrl(item.url)} alt="" preview sizes="80px" loading="lazy" draggable={false} /></button>)}
+        ><MediaThumbnail photo={item} /></button>)}
       </div>}
     </section>
   );

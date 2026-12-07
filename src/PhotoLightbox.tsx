@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ArrowLeft, ArrowRight, X } from "lucide-react";
 import type { Photo } from "../lib/model";
 import { imageUrl, usePageScrollLock } from "./EditorUI";
+import { isVideoMedia } from "../lib/product-media";
+import { MediaThumbnail, ProductVideo } from "./ProductMedia";
 
 type PhotoLightboxProps = {
   title: string;
@@ -20,6 +22,8 @@ export function PhotoLightbox({ title, photos, initialIndex, onClose, onPhotoCha
   const gesture = useRef<{ id: number; x: number; y: number } | null>(null);
   const [index, setIndex] = useState(() => Math.max(0, Math.min(initialIndex, photos.length - 1)));
   const photo = photos[index];
+  const video = photo && isVideoMedia(photo);
+  const hasVideo = photos.some(isVideoMedia);
 
   usePageScrollLock();
 
@@ -51,6 +55,7 @@ export function PhotoLightbox({ title, photos, initialIndex, onClose, onPhotoCha
   }
 
   function startSwipe(event: PointerEvent<HTMLDivElement>) {
+    if (video) return;
     if (!event.isPrimary) {
       gesture.current = null;
       return;
@@ -75,13 +80,14 @@ export function PhotoLightbox({ title, photos, initialIndex, onClose, onPhotoCha
     <dialog
       ref={dialog}
       className={"photo-lightbox" + (photos.length === 1 ? " photo-lightbox-single" : "")}
-      aria-label={`Фотографии: ${title}`}
+      aria-label={`${hasVideo ? "Фото и видео" : "Фотографии"}: ${title}`}
       onCancel={(event) => {
         event.preventDefault();
         event.stopPropagation();
         onClose();
       }}
       onKeyDown={(event) => {
+        if (event.target instanceof HTMLVideoElement) return;
         if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
           event.preventDefault();
           event.stopPropagation();
@@ -92,7 +98,7 @@ export function PhotoLightbox({ title, photos, initialIndex, onClose, onPhotoCha
       <div className="photo-lightbox-header">
         <span className="photo-lightbox-title">{title}</span>
         <span className="photo-lightbox-count" role="status" aria-live="polite" aria-atomic="true">
-          <span className="visually-hidden">Фото </span>{index + 1} / {photos.length}
+          <span className="visually-hidden">{video ? "Видео " : "Фото "}</span>{index + 1} / {photos.length}
         </span>
         <button type="button" className="photo-lightbox-control" onClick={onClose} aria-label="Закрыть просмотр фотографий" autoFocus>
           <X size={24} />
@@ -105,26 +111,26 @@ export function PhotoLightbox({ title, photos, initialIndex, onClose, onPhotoCha
         onPointerCancel={() => { gesture.current = null; }}
         onLostPointerCapture={() => { gesture.current = null; }}
       >
-        {photo && <CatalogImage key={photo.url} src={imageUrl(photo.url)} alt={photoAlt(photo.alt, title)} draggable={false} />}
+        {photo && (video ? <ProductVideo photo={photo} title={photo.alt || title} /> : <CatalogImage key={photo.url} src={imageUrl(photo.url)} alt={photoAlt(photo.alt, title)} draggable={false} />)}
       </div>
       {photos.length > 1 && (
         <>
-          <button type="button" className="photo-lightbox-control photo-lightbox-prev" onClick={() => move(-1)} aria-label="Предыдущее фото">
+          <button type="button" className="photo-lightbox-control photo-lightbox-prev" onClick={() => move(-1)} aria-label={hasVideo ? "Предыдущее фото или видео" : "Предыдущее фото"}>
             <ArrowLeft size={25} />
           </button>
-          <button type="button" className="photo-lightbox-control photo-lightbox-next" onClick={() => move(1)} aria-label="Следующее фото">
+          <button type="button" className="photo-lightbox-control photo-lightbox-next" onClick={() => move(1)} aria-label={hasVideo ? "Следующее фото или видео" : "Следующее фото"}>
             <ArrowRight size={25} />
           </button>
-          <div ref={thumbnails} className="photo-lightbox-thumbnails" role="group" aria-label="Все фотографии товара">
+          <div ref={thumbnails} className="photo-lightbox-thumbnails" role="group" aria-label={hasVideo ? "Все фото и видео товара" : "Все фотографии товара"}>
             {photos.map((item, photoIndex) => (
               <button
                 key={item.url + photoIndex}
                 type="button"
-                aria-label={`Показать фото ${photoIndex + 1}`}
+                aria-label={`Показать ${isVideoMedia(item) ? "видео" : "фото"} ${photoIndex + 1}`}
                 aria-pressed={photoIndex === index}
                 onClick={() => setIndex(photoIndex)}
               >
-                <CatalogImage src={imageUrl(item.url)} alt="" preview sizes="80px" draggable={false} />
+                <MediaThumbnail photo={item} />
               </button>
             ))}
           </div>

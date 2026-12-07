@@ -4,7 +4,8 @@ import { createClient } from "@supabase/supabase-js";
 import { createCleanupHandler } from "../supabase/functions/cleanup-work-photos/worker.ts";
 
 const claim = { object_path: "works/shared.webp", claim_token: "claim-1" };
-function fixture({ verified = true, verificationFailure = false, storageFailure = false, finishFailure = false, unauthorized = false } = {}) {
+function fixture({ verified = true, verificationFailure = false, storageFailure = false, finishFailure = false, unauthorized = false, objectPath = claim.object_path } = {}) {
+  const currentClaim = { ...claim, object_path: objectPath };
   const calls: { route: string; body: unknown }[] = [];
   const client = createClient("https://test.supabase.co", "server-only-key", {
     auth: { persistSession: false, autoRefreshToken: false },
@@ -14,7 +15,7 @@ function fixture({ verified = true, verificationFailure = false, storageFailure 
       calls.push({ route, body });
       if (route === "claim_work_photo_cleanup") return unauthorized
         ? Response.json({ code: "42501", message: "Invalid credentials" }, { status: 403 })
-        : Response.json([claim]);
+        : Response.json([currentClaim]);
       if (route === "confirm_work_photo_cleanup") return verificationFailure
         ? Response.json({ code: "XX000", message: "Reference check unavailable" }, { status: 500 })
         : Response.json(verified);
@@ -23,7 +24,7 @@ function fixture({ verified = true, verificationFailure = false, storageFailure 
         : Response.json(null);
       if (route === "work-photos") return storageFailure
         ? Response.json({ message: "Storage unavailable" }, { status: 503 })
-        : Response.json([{ name: claim.object_path }]);
+        : Response.json([{ name: currentClaim.object_path }]);
       throw new Error("Unexpected route: " + route);
     } },
   });
@@ -38,6 +39,20 @@ test("The worker rechecks immediately before Storage deletion and acknowledges o
   assert.deepEqual(await response.json(), { deleted: 1, failed: 0, deferred: 0 });
   assert.deepEqual(calls.map((call) => call.route), ["claim_work_photo_cleanup", "confirm_work_photo_cleanup", "work-photos", "finish_work_photo_cleanup"]);
   assert.equal((calls[3].body as { cleanup_error: unknown }).cleanup_error, null);
+});
+
+test("Video deletion uses the same confirmation and acknowledgement protocol", async () => {
+  for (const extension of ["mp4", "webm"]) {
+    const { run, calls } = fixture({ objectPath: `works/turntable.${extension}` });
+    assert.equal((await run()).status, 200);
+    assert.deepEqual(calls.map(call => call.route), ["claim_work_photo_cleanup", "confirm_work_photo_cleanup", "work-photos", "finish_work_photo_cleanup"]);
+  }
+});
+
+test("The worker refuses unmanaged video paths before calling Storage", async () => {
+  const { run, calls } = fixture({ objectPath: "works/../external.mp4" });
+  assert.equal((await run()).status, 503);
+  assert.equal(calls.some(call => call.route === "work-photos"), false);
 });
 
 test("A failed or expired confirmation never deletes bytes", async () => {
