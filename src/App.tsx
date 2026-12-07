@@ -4,6 +4,7 @@ import { mergeCatalogWorks } from "../lib/catalog-cache";
 import { useCatalogPage } from "./useCatalogPage";
 import { loadCatalogCardsByIds, loadEditorCards, type CatalogPage } from "./catalog-pages";
 import { ProductGallery } from "./ProductGallery";
+import { MobileVariantPicker } from "./MobileVariantPicker";
 import { ProductDetailSkeleton } from "./ProductDetailSkeleton";
 import { PasswordRecoveryEditor } from "./PasswordRecoveryEditor";
 import { usePasswordRecovery } from "./usePasswordRecovery";
@@ -1283,6 +1284,7 @@ export default function Catalog() {
                   {favoriteCounts[selected.id] > 0 ? <span className="favorite-count" aria-label={`Лайков: ${favoriteCounts[selected.id]}`}>{favoriteCounts[selected.id]}</span> : null}
                 </button>}
               </ProductGallery>
+              {selected.variants.length > 0 && <MobileVariantPicker work={selected} selectedId={selectedVariantId} onSelect={selectVariant} />}
               {favoriteNotice?.workId === selected.id && (
                 <p ref={favoriteFeedback}
                   className={(favoriteNotice.error ? "form-error" : "form-success") + " product-favorite-feedback"}
